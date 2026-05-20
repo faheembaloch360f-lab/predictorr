@@ -1,0 +1,948 @@
+import React, { useState, useEffect, useContext, createContext, useMemo } from 'react';
+import { 
+  Menu, X, Home, ShoppingCart, PlaySquare, FileText, User, 
+  Settings, ChevronRight, Shield, Zap, Search, Bell, Moon, Sun,
+  Wallet, CheckCircle, Plus, Edit2, Trash2, Heart, Download, UploadCloud,
+  LogOut, Play, TrendingUp
+} from 'lucide-react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged, signOut } from 'firebase/auth';
+import { getFirestore, collection, doc, onSnapshot, setDoc, addDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+
+// --- Firebase Initialization Template ---
+const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : {};
+const app = Object.keys(firebaseConfig).length > 0 ? initializeApp(firebaseConfig) : null;
+const auth = app ? getAuth(app) : null;
+const db = app ? getFirestore(app) : null;
+const appId = typeof __app_id !== 'undefined' ? __app_id : 'aviator-platform-demo';
+
+// --- Dummy Data Fallbacks ---
+const DUMMY_PRODUCTS = [
+  { id: 'p1', name: 'Aviator Predictor V2 Pro', description: 'Advanced AI algorithm with 95% accuracy. Real-time signal generation.', price: 50, cryptoPrice: '0.015 ETH', category: 'Software', image: 'https://images.unsplash.com/photo-1642104704074-907c0698b98d?auto=format&fit=crop&q=80&w=800' },
+  { id: 'p2', name: 'Aviator Signal Bot (Telegram)', description: 'Get instant notifications for optimal cash-out points directly to your phone.', price: 25, cryptoPrice: '0.008 ETH', category: 'Bot', image: 'https://images.unsplash.com/photo-1614064641913-6b7182285a85?auto=format&fit=crop&q=80&w=800' },
+  { id: 'p3', name: 'Strategy Guide 2026', description: 'Comprehensive ebook on bankroll management and pattern recognition.', price: 15, cryptoPrice: '0.004 ETH', category: 'E-Book', image: 'https://images.unsplash.com/photo-1551288049-bebda4e38f71?auto=format&fit=crop&q=80&w=800' },
+];
+
+const DUMMY_VIDEOS = [
+  { id: 'v1', title: 'How to install Predictor V2', thumbnail: 'https://images.unsplash.com/photo-1542751371-adc38448a05e?auto=format&fit=crop&q=80&w=800', views: '12K', duration: '5:30' },
+  { id: 'v2', title: 'Live Session: Making $500 in 10 mins', thumbnail: 'https://images.unsplash.com/photo-1651341031388-3472061036f9?auto=format&fit=crop&q=80&w=800', views: '45K', duration: '12:15' },
+];
+
+const DUMMY_POSTS = [
+  { id: 'post1', title: 'Understanding the Provably Fair Algorithm', date: '2026-05-18', excerpt: 'Deep dive into how the game generates its multipliers...' },
+  { id: 'post2', title: 'Top 5 Mistakes Beginners Make', date: '2026-05-15', excerpt: 'Avoid these common pitfalls to maximize your profits...' },
+];
+
+const AppContext = createContext();
+
+const AppProvider = ({ children }) => {
+  const [user, setUser] = useState(null);
+  const [currentView, setCurrentView] = useState('home'); // home, market, videos, blog, dashboard, admin, checkout
+  const [theme, setTheme] = useState('dark');
+  const [cart, setCart] = useState([]);
+  const [wishlist, setWishlist] = useState([]);
+  
+  // Data states
+  const [products, setProducts] = useState(DUMMY_PRODUCTS);
+  const [videos, setVideos] = useState(DUMMY_VIDEOS);
+  const [posts, setPosts] = useState(DUMMY_POSTS);
+  const [settings, setSettings] = useState({
+    heroTitle: 'DOMINATE THE SKIES',
+    heroSubtitle: 'Next-Gen Aviator Prediction Algorithms powered by AI.',
+    primaryColor: 'cyan', // cyan, purple, green, rose
+  });
+  const [isAdmin, setIsAdmin] = useState(false); // Toggle for demo purposes
+
+  // Firebase Auth Setup
+  useEffect(() => {
+    if (!auth) return;
+    const initAuth = async () => {
+      try {
+        if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+          await signInWithCustomToken(auth, __initial_auth_token);
+        } else {
+          await signInAnonymously(auth);
+        }
+      } catch (err) {
+        console.error("Auth error:", err);
+      }
+    };
+    initAuth();
+    const unsubscribe = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Firebase Data Fetching (Products, Settings)
+  useEffect(() => {
+    if (!user || !db) return;
+
+    // Fetch Products
+    const productsRef = collection(db, 'artifacts', appId, 'public', 'data', 'products');
+    const unsubProducts = onSnapshot(productsRef, (snapshot) => {
+      if (!snapshot.empty) {
+        const fetchedProducts = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        setProducts(fetchedProducts);
+      }
+    }, (err) => console.error("Error fetching products:", err));
+
+    // Fetch Settings
+    const settingsRef = collection(db, 'artifacts', appId, 'public', 'data', 'settings');
+    const unsubSettings = onSnapshot(settingsRef, (snapshot) => {
+      if (!snapshot.empty) {
+        // Assuming one settings document
+        setSettings(snapshot.docs[0].data());
+      }
+    }, (err) => console.error("Error fetching settings:", err));
+
+    return () => {
+      unsubProducts();
+      unsubSettings();
+    };
+  }, [user]);
+
+  const addToCart = (product) => {
+    if (!cart.find(item => item.id === product.id)) {
+      setCart([...cart, product]);
+    }
+  };
+  const removeFromCart = (productId) => setCart(cart.filter(item => item.id !== productId));
+  const toggleWishlist = (productId) => {
+    if (wishlist.includes(productId)) {
+      setWishlist(wishlist.filter(id => id !== productId));
+    } else {
+      setWishlist([...wishlist, productId]);
+    }
+  };
+
+  const navigate = (view) => {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setCurrentView(view);
+  };
+
+  const themeColors = {
+    cyan: { text: 'text-cyan-400', bg: 'bg-cyan-500', border: 'border-cyan-500', shadow: 'shadow-cyan-500/50', gradient: 'from-cyan-500 to-blue-600' },
+    purple: { text: 'text-purple-400', bg: 'bg-purple-500', border: 'border-purple-500', shadow: 'shadow-purple-500/50', gradient: 'from-purple-500 to-pink-600' },
+    green: { text: 'text-emerald-400', bg: 'bg-emerald-500', border: 'border-emerald-500', shadow: 'shadow-emerald-500/50', gradient: 'from-emerald-500 to-teal-600' },
+  };
+  const activeColor = themeColors[settings.primaryColor] || themeColors.cyan;
+
+  const value = {
+    user, currentView, navigate, theme, setTheme, cart, addToCart, removeFromCart,
+    wishlist, toggleWishlist, products, videos, posts, settings, isAdmin, setIsAdmin,
+    activeColor
+  };
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+};
+
+const GlassCard = ({ children, className = '', hover = true }) => {
+  const { theme } = useContext(AppContext);
+  const baseStyle = theme === 'dark' 
+    ? 'bg-slate-900/60 border-slate-700/50 text-slate-100' 
+    : 'bg-white/80 border-slate-200 text-slate-900';
+  const hoverStyle = hover ? 'transition-all duration-300 hover:-translate-y-1 hover:shadow-xl' : '';
+  
+  return (
+    <div className={`backdrop-blur-md border rounded-2xl overflow-hidden ${baseStyle} ${hoverStyle} ${className}`}>
+      {children}
+    </div>
+  );
+};
+
+const NeonButton = ({ children, onClick, variant = 'primary', className = '', icon: Icon }) => {
+  const { activeColor, theme } = useContext(AppContext);
+  
+  const variants = {
+    primary: `bg-gradient-to-r ${activeColor.gradient} text-white shadow-lg ${activeColor.shadow} border-transparent hover:brightness-110`,
+    outline: `bg-transparent border-2 ${activeColor.border} ${activeColor.text} hover:${activeColor.bg} hover:text-white`,
+    ghost: `bg-transparent text-slate-400 hover:text-slate-100 hover:bg-slate-800`
+  };
+
+  return (
+    <button 
+      onClick={onClick}
+      className={`relative px-6 py-3 rounded-full font-bold tracking-wide transition-all duration-300 flex items-center justify-center gap-2 overflow-hidden group ${variants[variant]} ${className}`}
+    >
+      {/* Glossy overlay effect */}
+      <div className="absolute inset-0 bg-white/20 translate-y-[-100%] group-hover:translate-y-[100%] transition-transform duration-500 ease-in-out"></div>
+      {Icon && <Icon size={18} />}
+      <span className="relative z-10">{children}</span>
+    </button>
+  );
+};
+
+const SectionHeading = ({ title, subtitle }) => {
+  const { activeColor } = useContext(AppContext);
+  return (
+    <div className="mb-12 text-center md:text-left">
+      <h2 className={`text-3xl md:text-5xl font-black mb-4 uppercase tracking-tighter ${activeColor.text} drop-shadow-[0_0_15px_rgba(currentColor,0.5)]`}>
+        {title}
+      </h2>
+      {subtitle && <p className="text-slate-400 text-lg max-w-2xl">{subtitle}</p>}
+    </div>
+  );
+};
+
+const CustomModal = ({ isOpen, onClose, title, children }) => {
+  if (!isOpen) return null;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+      <GlassCard className="w-full max-w-lg p-6 relative border-slate-700" hover={false}>
+        <button onClick={onClose} className="absolute top-4 right-4 text-slate-400 hover:text-white">
+          <X size={24} />
+        </button>
+        <h3 className="text-2xl font-bold mb-6">{title}</h3>
+        {children}
+      </GlassCard>
+    </div>
+  );
+};
+
+const Navbar = () => {
+  const { navigate, currentView, cart, activeColor, isAdmin, setIsAdmin, theme, setTheme } = useContext(AppContext);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+
+  const navItems = [
+    { id: 'home', label: 'Home', icon: Home },
+    { id: 'market', label: 'Marketplace', icon: ShoppingCart },
+    { id: 'videos', label: 'Media', icon: PlaySquare },
+    { id: 'blog', label: 'News', icon: FileText },
+  ];
+
+  const handleNav = (id) => {
+    navigate(id);
+    setIsMobileMenuOpen(false);
+  };
+
+  return (
+    <nav className={`fixed top-0 w-full z-50 transition-all duration-300 border-b ${theme === 'dark' ? 'bg-slate-950/80 border-slate-800/50 text-white' : 'bg-slate-50/90 border-slate-200 text-slate-900'} backdrop-blur-lg`}>
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="flex justify-between h-20 items-center">
+          
+          {/* Logo */}
+          <div className="flex-shrink-0 flex items-center cursor-pointer" onClick={() => navigate('home')}>
+             <Zap className={`mr-2 ${activeColor.text} animate-pulse`} size={32} />
+             <span className="font-black text-2xl tracking-tighter uppercase">
+               Avia<span className={activeColor.text}>Predict</span>
+             </span>
+          </div>
+
+          {/* Desktop Nav */}
+          <div className="hidden md:flex space-x-8 items-center">
+            {navItems.map(item => (
+              <button 
+                key={item.id}
+                onClick={() => handleNav(item.id)}
+                className={`font-semibold flex items-center gap-2 transition-colors ${currentView === item.id ? activeColor.text : 'text-slate-400 hover:text-white'}`}
+              >
+                <item.icon size={18} /> {item.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Right Actions */}
+          <div className="hidden md:flex items-center space-x-6">
+            <button onClick={() => navigate('checkout')} className="relative text-slate-400 hover:text-white transition">
+              <ShoppingCart size={24} />
+              {cart.length > 0 && (
+                <span className={`absolute -top-2 -right-2 ${activeColor.bg} text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center`}>
+                  {cart.length}
+                </span>
+              )}
+            </button>
+            <button onClick={() => navigate('dashboard')} className="text-slate-400 hover:text-white transition">
+              <User size={24} />
+            </button>
+            
+            {/* Demo Admin Toggle */}
+            <button 
+              onClick={() => { setIsAdmin(!isAdmin); if(!isAdmin) navigate('admin'); }}
+              className={`text-xs px-2 py-1 rounded border ${isAdmin ? activeColor.border + ' ' + activeColor.text : 'border-slate-600 text-slate-500'}`}
+              title="Toggle Admin Mode for Demo"
+            >
+              Admin {isAdmin ? 'ON' : 'OFF'}
+            </button>
+          </div>
+
+          {/* Mobile Menu Button */}
+          <div className="md:hidden flex items-center gap-4">
+             <button onClick={() => navigate('checkout')} className="relative text-slate-400">
+              <ShoppingCart size={24} />
+              {cart.length > 0 && (
+                <span className={`absolute -top-2 -right-2 ${activeColor.bg} text-white text-xs font-bold rounded-full h-5 w-5 flex items-center justify-center`}>
+                  {cart.length}
+                </span>
+              )}
+            </button>
+            <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="text-slate-300 hover:text-white">
+              {isMobileMenuOpen ? <X size={28} /> : <Menu size={28} />}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Mobile Menu */}
+      {isMobileMenuOpen && (
+        <div className="md:hidden bg-slate-900 border-b border-slate-800">
+          <div className="px-2 pt-2 pb-3 space-y-1">
+            {navItems.map(item => (
+              <button
+                key={item.id}
+                onClick={() => handleNav(item.id)}
+                className={`block w-full text-left px-3 py-4 rounded-md text-base font-medium ${currentView === item.id ? `${activeColor.bg} text-white` : 'text-slate-300 hover:bg-slate-800'}`}
+              >
+                <div className="flex items-center gap-3">
+                  <item.icon size={20} /> {item.label}
+                </div>
+              </button>
+            ))}
+            <button onClick={() => handleNav('dashboard')} className="block w-full text-left px-3 py-4 rounded-md text-base font-medium text-slate-300 hover:bg-slate-800">
+              <div className="flex items-center gap-3"><User size={20}/> Dashboard</div>
+            </button>
+          </div>
+        </div>
+      )}
+    </nav>
+  );
+};
+
+const HomeView = () => {
+  const { navigate, settings, activeColor } = useContext(AppContext);
+
+  return (
+    <div className="min-h-screen pt-20">
+      {/* Hero Section */}
+      <div className="relative overflow-hidden h-[90vh] flex items-center">
+        {/* Animated Background Elements */}
+        <div className="absolute inset-0 z-0">
+           <div className={`absolute top-1/4 left-1/4 w-96 h-96 ${activeColor.bg} rounded-full mix-blend-screen filter blur-[128px] opacity-20 animate-pulse`}></div>
+           <div className={`absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-500 rounded-full mix-blend-screen filter blur-[128px] opacity-20 animate-pulse delay-1000`}></div>
+           <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNjAiIGhlaWdodD0iNjAiIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHBhdGggZD0iTTU0LjYyNyAwTDYwIDUuMzczVjYwaC01LjM3M0wwIDUuMzczVjBoNTQuNjI3ek0wIDU0LjYyN0w1LjM3MyA2MEgwdi01LjM3M3oiIGZpbGw9IiNmZmYiIGZpbGwtb3BhY2l0eT0iMC4wNSIgZmlsbC1ydWxlPSJldmVub2RkIi8+PC9zdmc+')] opacity-20"></div>
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
+          <div className="text-center md:text-left md:max-w-3xl">
+            <div className={`inline-flex items-center gap-2 px-4 py-2 rounded-full border border-slate-700 bg-slate-800/50 mb-8 backdrop-blur-md`}>
+              <span className={`w-2 h-2 rounded-full ${activeColor.bg} animate-ping`}></span>
+              <span className="text-sm font-medium text-slate-300">System Online - Algorithm Active</span>
+            </div>
+            
+            <h1 className="text-5xl md:text-7xl lg:text-8xl font-black mb-6 uppercase tracking-tighter leading-tight">
+              {settings.heroTitle.split(' ').map((word, i, arr) => (
+                i === arr.length - 1 ? <span key={i} className={`${activeColor.text} drop-shadow-[0_0_20px_rgba(currentColor,0.4)]`}> {word}</span> : <span key={i}>{word} </span>
+              ))}
+            </h1>
+            
+            <p className="text-xl md:text-2xl text-slate-400 mb-10 max-w-2xl leading-relaxed">
+              {settings.heroSubtitle} Maximize your wins with our premium suite of digital tools and community insights.
+            </p>
+            
+            <div className="flex flex-col sm:flex-row gap-4 justify-center md:justify-start">
+              <NeonButton onClick={() => navigate('market')} icon={ShoppingCart} className="text-lg px-8 py-4">
+                Explore Marketplace
+              </NeonButton>
+              <NeonButton onClick={() => navigate('videos')} variant="outline" icon={Play} className="text-lg px-8 py-4">
+                Watch Tutorials
+              </NeonButton>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Features/Showcase Section */}
+      <div className="py-24 bg-slate-950 relative z-10 border-t border-slate-900">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+           <SectionHeading title="Why Choose Us" subtitle="We provide the most accurate and reliable tools in the market, secured by blockchain technology." />
+           
+           <div className="grid md:grid-cols-3 gap-8 mt-16">
+              {[
+                { title: 'AI Driven Predictions', icon: TrendingUp, desc: 'Our algorithms analyze millions of data points to provide highly probable crash points.' },
+                { title: 'Secure Crypto Payments', icon: Wallet, desc: 'Instant, anonymous, and secure transactions using Web3 wallets like MetaMask.' },
+                { title: 'Premium Community', icon: Shield, desc: 'Gain access to VIP strategies, tutorials, and a network of successful players.' }
+              ].map((feature, idx) => (
+                <GlassCard key={idx} className="p-8 text-center group">
+                  <div className={`w-16 h-16 mx-auto rounded-2xl ${activeColor.bg} bg-opacity-10 flex items-center justify-center mb-6 group-hover:scale-110 transition-transform duration-300`}>
+                    <feature.icon size={32} className={activeColor.text} />
+                  </div>
+                  <h3 className="text-2xl font-bold mb-4">{feature.title}</h3>
+                  <p className="text-slate-400 leading-relaxed">{feature.desc}</p>
+                </GlassCard>
+              ))}
+           </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const MarketplaceView = () => {
+  const { products, addToCart, cart, activeColor } = useContext(AppContext);
+
+  return (
+    <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+      <SectionHeading title="Digital Armory" subtitle="Purchase premium access, software, and guides using your preferred cryptocurrency." />
+      
+      {/* Filters (Visual only for demo) */}
+      <div className="flex flex-wrap gap-4 mb-12">
+        {['All', 'Software', 'Bot', 'E-Book'].map((cat, i) => (
+          <button key={i} className={`px-6 py-2 rounded-full border border-slate-700 font-medium transition-colors ${i===0 ? `${activeColor.bg} text-white border-transparent` : 'bg-slate-800/50 text-slate-300 hover:bg-slate-700'}`}>
+            {cat}
+          </button>
+        ))}
+        <div className="ml-auto relative w-full md:w-auto">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+          <input type="text" placeholder="Search products..." className="w-full md:w-64 bg-slate-900 border border-slate-700 rounded-full py-2 pl-10 pr-4 text-sm focus:outline-none focus:border-cyan-500 transition-colors text-white" />
+        </div>
+      </div>
+
+      <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
+        {products.map(product => {
+          const inCart = cart.find(item => item.id === product.id);
+          return (
+            <GlassCard key={product.id} className="flex flex-col">
+              <div className="relative h-48 overflow-hidden">
+                <img src={product.image} alt={product.name} className="w-full h-full object-cover transition-transform duration-700 hover:scale-110" />
+                <div className="absolute top-4 right-4 bg-black/60 backdrop-blur-md px-3 py-1 rounded-full text-xs font-bold border border-white/10">
+                  {product.category}
+                </div>
+              </div>
+              <div className="p-6 flex-1 flex flex-col">
+                <h3 className="text-xl font-bold mb-2">{product.name}</h3>
+                <p className="text-slate-400 text-sm mb-6 flex-1">{product.description}</p>
+                <div className="flex items-end justify-between mt-auto">
+                  <div>
+                    <div className="text-xs text-slate-500 uppercase font-bold tracking-wider mb-1">Price</div>
+                    <div className={`text-2xl font-black ${activeColor.text}`}>{product.cryptoPrice}</div>
+                    <div className="text-sm text-slate-400 line-through">${product.price} USD</div>
+                  </div>
+                  <NeonButton 
+                    onClick={() => addToCart(product)} 
+                    variant={inCart ? 'outline' : 'primary'}
+                    className="py-2 px-4 text-sm"
+                  >
+                    {inCart ? 'Added' : 'Add to Cart'}
+                  </NeonButton>
+                </div>
+              </div>
+            </GlassCard>
+          )
+        })}
+      </div>
+    </div>
+  );
+};
+
+const MediaView = () => {
+  const { videos, posts, activeColor } = useContext(AppContext);
+  const [activeTab, setActiveTab] = useState('videos');
+
+  return (
+    <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+      <SectionHeading title="Intel & Comms" subtitle="Watch tutorials, live sessions, and read the latest strategy breakdowns." />
+      
+      <div className="flex border-b border-slate-800 mb-8">
+        <button 
+          onClick={() => setActiveTab('videos')}
+          className={`pb-4 px-6 font-bold text-lg border-b-2 transition-colors ${activeTab === 'videos' ? `${activeColor.border} ${activeColor.text}` : 'border-transparent text-slate-500 hover:text-slate-300'}`}
+        >
+          Transmissions (Videos)
+        </button>
+        <button 
+          onClick={() => setActiveTab('blog')}
+          className={`pb-4 px-6 font-bold text-lg border-b-2 transition-colors ${activeTab === 'blog' ? `${activeColor.border} ${activeColor.text}` : 'border-transparent text-slate-500 hover:text-slate-300'}`}
+        >
+          Archives (Articles)
+        </button>
+      </div>
+
+      {activeTab === 'videos' && (
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {videos.map(video => (
+            <GlassCard key={video.id} className="group cursor-pointer">
+              <div className="relative aspect-video overflow-hidden">
+                <img src={video.thumbnail} alt={video.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 transition-colors flex items-center justify-center">
+                  <div className={`w-12 h-12 rounded-full ${activeColor.bg} flex items-center justify-center bg-opacity-80 backdrop-blur-sm scale-90 group-hover:scale-110 transition-transform`}>
+                    <Play fill="white" className="ml-1" />
+                  </div>
+                </div>
+                <div className="absolute bottom-2 right-2 bg-black/80 px-2 py-1 rounded text-xs font-mono">{video.duration}</div>
+              </div>
+              <div className="p-4">
+                <h4 className="font-bold mb-2 line-clamp-2">{video.title}</h4>
+                <div className="text-sm text-slate-400 flex items-center justify-between">
+                  <span>{video.views} views</span>
+                  <span className="text-xs uppercase bg-slate-800 px-2 py-1 rounded">Pro Tip</span>
+                </div>
+              </div>
+            </GlassCard>
+          ))}
+        </div>
+      )}
+
+      {activeTab === 'blog' && (
+        <div className="grid gap-6 md:w-2/3 mx-auto">
+          {posts.map(post => (
+            <GlassCard key={post.id} className="p-6 sm:p-8 flex flex-col sm:flex-row gap-6">
+              <div className="flex-1">
+                <div className="flex items-center gap-3 mb-3 text-sm">
+                  <span className={`${activeColor.text} font-mono`}>{post.date}</span>
+                  <span className="w-1 h-1 rounded-full bg-slate-600"></span>
+                  <span className="text-slate-400 uppercase tracking-widest text-xs">Strategy</span>
+                </div>
+                <h3 className="text-2xl font-bold mb-3 hover:underline cursor-pointer">{post.title}</h3>
+                <p className="text-slate-400 mb-4">{post.excerpt}</p>
+                <button className={`text-sm font-bold flex items-center gap-1 ${activeColor.text} hover:brightness-125`}>
+                  Read Full Report <ChevronRight size={16} />
+                </button>
+              </div>
+            </GlassCard>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const CheckoutView = () => {
+  const { cart, removeFromCart, activeColor, navigate } = useContext(AppContext);
+  const [step, setStep] = useState(1); // 1: Cart, 2: Connect Wallet, 3: Confirm, 4: Success
+  const [isProcessing, setIsProcessing] = useState(false);
+
+  const totalEth = cart.reduce((sum, item) => sum + parseFloat(item.cryptoPrice), 0).toFixed(3);
+  const totalUsd = cart.reduce((sum, item) => sum + item.price, 0);
+
+  const handlePayment = () => {
+    setIsProcessing(true);
+    setTimeout(() => {
+      setIsProcessing(false);
+      setStep(4);
+    }, 2500);
+  };
+
+  if (cart.length === 0 && step === 1) {
+    return (
+      <div className="min-h-screen pt-32 px-4 flex flex-col items-center text-center">
+        <ShoppingCart size={64} className="text-slate-600 mb-6" />
+        <h2 className="text-3xl font-bold mb-4">Your Cart is Empty</h2>
+        <p className="text-slate-400 mb-8">Equip yourself with tools from the marketplace before deploying.</p>
+        <NeonButton onClick={() => navigate('market')}>Go to Marketplace</NeonButton>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-3xl mx-auto">
+      <SectionHeading title="Checkout Protocol" />
+
+      {/* Progress Bar */}
+      <div className="flex items-center justify-between mb-12 relative">
+        <div className="absolute left-0 top-1/2 -translate-y-1/2 w-full h-1 bg-slate-800 -z-10"></div>
+        {[1, 2, 3].map((num) => (
+          <div key={num} className={`w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm transition-colors duration-300 ${step >= num ? `${activeColor.bg} text-white shadow-[0_0_15px_rgba(currentColor,0.5)]` : 'bg-slate-900 border-2 border-slate-700 text-slate-500'}`}>
+            {step > num ? <CheckCircle size={20} /> : num}
+          </div>
+        ))}
+      </div>
+
+      <GlassCard className="p-6 md:p-10">
+        {step === 1 && (
+          <div className="animate-in fade-in slide-in-from-bottom-4">
+            <h3 className="text-2xl font-bold mb-6 border-b border-slate-800 pb-4">Order Summary</h3>
+            <div className="space-y-6 mb-8">
+              {cart.map(item => (
+                <div key={item.id} className="flex items-center justify-between">
+                  <div className="flex items-center gap-4">
+                    <div className="w-16 h-16 rounded bg-slate-800 overflow-hidden hidden sm:block">
+                      <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold">{item.name}</h4>
+                      <p className="text-sm text-slate-400">{item.category}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-6">
+                    <div className="text-right">
+                      <div className="font-bold">{item.cryptoPrice}</div>
+                      <div className="text-xs text-slate-500">${item.price}</div>
+                    </div>
+                    <button onClick={() => removeFromCart(item.id)} className="text-slate-500 hover:text-red-400 p-2">
+                      <Trash2 size={18} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-slate-800 pt-6 flex justify-between items-end mb-8">
+              <span className="text-slate-400">Total to pay:</span>
+              <div className="text-right">
+                 <div className={`text-4xl font-black ${activeColor.text}`}>{totalEth} ETH</div>
+                 <div className="text-sm text-slate-500">~ ${totalUsd} USD</div>
+              </div>
+            </div>
+            <NeonButton onClick={() => setStep(2)} className="w-full py-4 text-lg">
+              Proceed to Payment
+            </NeonButton>
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="animate-in fade-in slide-in-from-right-8 text-center py-8">
+            <Wallet size={64} className={`mx-auto mb-6 ${activeColor.text} animate-bounce`} />
+            <h3 className="text-2xl font-bold mb-4">Connect Web3 Wallet</h3>
+            <p className="text-slate-400 mb-10 max-w-md mx-auto">Select your preferred wallet to establish a secure connection for the transaction.</p>
+            
+            <div className="grid gap-4 max-w-sm mx-auto">
+              {['MetaMask', 'Binance Pay', 'Coinbase Wallet'].map((wallet) => (
+                <button key={wallet} onClick={() => setStep(3)} className="flex items-center justify-between p-4 rounded-xl border border-slate-700 bg-slate-800/50 hover:bg-slate-700 hover:border-slate-500 transition-all">
+                  <span className="font-bold">{wallet}</span>
+                  <ChevronRight size={20} className="text-slate-400" />
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setStep(1)} className="mt-8 text-sm text-slate-500 hover:text-white underline">Back to Cart</button>
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="animate-in fade-in slide-in-from-right-8 text-center py-8">
+             <div className="w-24 h-24 mx-auto border-4 border-slate-800 rounded-full flex items-center justify-center mb-6 relative">
+               <div className={`absolute inset-0 border-4 border-t-${activeColor.text.split('-')[1]}-500 rounded-full animate-spin ${isProcessing ? 'opacity-100' : 'opacity-0'}`}></div>
+               <Shield size={32} className={activeColor.text} />
+             </div>
+             
+             <h3 className="text-2xl font-bold mb-2">Confirm Transaction</h3>
+             <p className="text-slate-400 mb-8 font-mono text-sm break-all bg-slate-900 p-3 rounded mt-4">
+               Contract: 0x71C...97bA<br/>
+               Amount: {totalEth} ETH
+             </p>
+
+             <NeonButton onClick={handlePayment} className="w-full py-4" disabled={isProcessing}>
+               {isProcessing ? 'Awaiting Network Confirmation...' : 'Sign & Pay'}
+             </NeonButton>
+             
+             {!isProcessing && (
+               <button onClick={() => setStep(2)} className="mt-6 text-sm text-slate-500 hover:text-white underline">Cancel Connection</button>
+             )}
+          </div>
+        )}
+
+        {step === 4 && (
+          <div className="animate-in zoom-in text-center py-12">
+            <div className={`w-24 h-24 mx-auto rounded-full ${activeColor.bg} bg-opacity-20 flex items-center justify-center mb-6 shadow-[0_0_30px_rgba(currentColor,0.4)]`}>
+              <CheckCircle size={48} className={activeColor.text} />
+            </div>
+            <h2 className="text-4xl font-black mb-4">Access Granted</h2>
+            <p className="text-slate-400 mb-8 max-w-md mx-auto">Transaction successful. Your digital tools are now available in your dashboard.</p>
+            <NeonButton onClick={() => {
+              navigate('dashboard');
+              // In a real app, clear cart and save order to DB here
+            }} className="px-8 py-3">
+              Go to Dashboard
+            </NeonButton>
+          </div>
+        )}
+      </GlassCard>
+    </div>
+  );
+};
+
+const DashboardView = () => {
+  const { user, activeColor, navigate } = useContext(AppContext);
+  const isAnon = user?.isAnonymous;
+
+  return (
+    <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
+      <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-12 gap-6">
+        <SectionHeading title="Command Center" subtitle="Manage your tools, access keys, and account settings." />
+        <div className="flex items-center gap-4 bg-slate-900 p-3 rounded-2xl border border-slate-800">
+          <div className="w-12 h-12 rounded-full bg-slate-800 flex items-center justify-center">
+            <User className="text-slate-400" />
+          </div>
+          <div>
+            <div className="font-bold">{isAnon ? 'Guest Operative' : user?.email}</div>
+            <div className="text-xs text-slate-500 font-mono">ID: {user?.uid?.substring(0,8) || '0x...'}</div>
+          </div>
+          <button className="p-2 text-slate-400 hover:text-red-400 transition ml-2 bg-slate-800 rounded-xl" title="Disconnect">
+            <LogOut size={16} />
+          </button>
+        </div>
+      </div>
+
+      <div className="grid lg:grid-cols-3 gap-8">
+        <div className="lg:col-span-2 space-y-8">
+          <GlassCard className="p-6">
+            <h3 className="text-xl font-bold mb-6 flex items-center gap-2">
+              <Download className={activeColor.text} /> Active Licenses & Downloads
+            </h3>
+            
+            {/* Mock Purchase Data */}
+            <div className="space-y-4">
+              {[
+                { name: 'Predictor V2 Pro License', date: '2026-05-18', status: 'Active', type: 'Software' },
+                { name: 'Strategy Guide PDF', date: '2026-05-15', status: 'Available', type: 'Document' }
+              ].map((item, i) => (
+                <div key={i} className="flex flex-col sm:flex-row items-start sm:items-center justify-between p-4 bg-slate-900/50 rounded-xl border border-slate-800 gap-4">
+                  <div>
+                    <h4 className="font-bold">{item.name}</h4>
+                    <p className="text-xs text-slate-500 mt-1">Purchased: {item.date} • Type: {item.type}</p>
+                  </div>
+                  <div className="flex items-center gap-4 w-full sm:w-auto">
+                    <span className={`text-xs px-2 py-1 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20`}>{item.status}</span>
+                    <button className="flex-1 sm:flex-none flex justify-center items-center gap-2 px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-sm transition">
+                      <Download size={14} /> Download
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="mt-6 text-center">
+               <button onClick={() => navigate('market')} className={`text-sm ${activeColor.text} hover:underline`}>Browse more tools</button>
+            </div>
+          </GlassCard>
+        </div>
+
+        <div className="space-y-8">
+          <GlassCard className="p-6">
+            <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
+              <Bell className={activeColor.text} /> Notifications
+            </h3>
+            <div className="space-y-3">
+              <div className="p-3 bg-slate-900/50 rounded border-l-2 border-cyan-500">
+                <p className="text-sm font-medium">V2 Pro Update Available</p>
+                <p className="text-xs text-slate-500 mt-1">Version 2.1.4 improves stability.</p>
+              </div>
+              <div className="p-3 bg-slate-900/50 rounded border-l-2 border-slate-700">
+                <p className="text-sm font-medium">Welcome to the platform</p>
+                <p className="text-xs text-slate-500 mt-1">Join our discord for community support.</p>
+              </div>
+            </div>
+          </GlassCard>
+
+          <GlassCard className="p-6 bg-gradient-to-br from-slate-900 to-slate-800">
+            <div className={`w-12 h-12 rounded-full ${activeColor.bg} bg-opacity-20 flex items-center justify-center mb-4`}>
+              <Shield className={activeColor.text} />
+            </div>
+            <h3 className="text-lg font-bold mb-2">Upgrade to Premium</h3>
+            <p className="text-sm text-slate-400 mb-4">Get early access to signals, dedicated support, and exclusive webhooks.</p>
+            <NeonButton className="w-full text-sm py-2">View Plans</NeonButton>
+          </GlassCard>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const AdminView = () => {
+  const { user, isAdmin, activeColor, settings } = useContext(AppContext);
+  const [activeTab, setActiveTab] = useState('products');
+  const [isEditing, setIsEditing] = useState(false);
+  
+  // Dummy form states for demonstration
+  const [heroForm, setHeroForm] = useState({ title: settings.heroTitle, sub: settings.heroSubtitle, color: settings.primaryColor });
+
+  if (!isAdmin) {
+    return (
+      <div className="min-h-screen pt-32 text-center px-4">
+        <Shield size={64} className="mx-auto text-red-500 mb-6" />
+        <h2 className="text-3xl font-bold mb-4">Restricted Area</h2>
+        <p className="text-slate-400">Admin privileges required to access this console.</p>
+      </div>
+    );
+  }
+
+  const handleSaveSettings = () => {
+    // In a real app with proper Firebase setup:
+    // updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'settings', 'main'), heroForm);
+    alert("Settings saved! (Simulated in preview environment)");
+  };
+
+  return (
+    <div className="min-h-screen pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto flex flex-col md:flex-row gap-8">
+      
+      {/* Admin Sidebar */}
+      <div className="w-full md:w-64 shrink-0 space-y-2">
+        <div className="mb-8 px-4">
+          <h2 className="text-xl font-black uppercase tracking-widest text-slate-300">Admin Console</h2>
+          <div className="text-xs text-slate-500 mt-1 flex items-center gap-1">
+            <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></div> Live Connection
+          </div>
+        </div>
+        {[
+          { id: 'dashboard', icon: TrendingUp, label: 'Overview' },
+          { id: 'products', icon: ShoppingCart, label: 'Products' },
+          { id: 'media', icon: PlaySquare, label: 'Media & Posts' },
+          { id: 'settings', icon: Settings, label: 'Site Settings' },
+        ].map(item => (
+          <button 
+            key={item.id}
+            onClick={() => setActiveTab(item.id)}
+            className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl transition-colors text-sm font-medium ${activeTab === item.id ? `${activeColor.bg} text-white` : 'text-slate-400 hover:bg-slate-800 hover:text-white'}`}
+          >
+            <item.icon size={18} /> {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Admin Content Area */}
+      <GlassCard className="flex-1 p-6 md:p-10 min-h-[600px]">
+        {activeTab === 'settings' && (
+          <div className="animate-in fade-in">
+            <h3 className="text-2xl font-bold mb-6 flex items-center gap-2"><Settings /> Site Customization</h3>
+            
+            <div className="space-y-6 max-w-2xl">
+              <div>
+                <label className="block text-sm font-medium text-slate-400 mb-2">Hero Main Title</label>
+                <input 
+                  type="text" 
+                  value={heroForm.title}
+                  onChange={(e) => setHeroForm({...heroForm, title: e.target.value})}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-white focus:border-cyan-500 outline-none transition-colors"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-400 mb-2">Hero Subtitle</label>
+                <textarea 
+                  value={heroForm.sub}
+                  onChange={(e) => setHeroForm({...heroForm, sub: e.target.value})}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-white focus:border-cyan-500 outline-none transition-colors h-24 resize-none"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-400 mb-2">Primary Theme Color</label>
+                <div className="flex gap-4">
+                  {['cyan', 'purple', 'green'].map(c => (
+                    <button 
+                      key={c}
+                      onClick={() => setHeroForm({...heroForm, color: c})}
+                      className={`w-12 h-12 rounded-full bg-${c}-500 border-4 transition-transform ${heroForm.color === c ? 'border-white scale-110 shadow-[0_0_15px_rgba(255,255,255,0.5)]' : 'border-transparent opacity-50 hover:opacity-100'}`}
+                      title={c}
+                    />
+                  ))}
+                </div>
+              </div>
+              
+              <div className="pt-6 border-t border-slate-800">
+                <NeonButton onClick={handleSaveSettings}>Save Configuration</NeonButton>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'products' && (
+          <div className="animate-in fade-in">
+             <div className="flex justify-between items-center mb-6">
+                <h3 className="text-2xl font-bold flex items-center gap-2"><ShoppingCart /> Product Management</h3>
+                <button className={`flex items-center gap-1 text-sm bg-slate-800 hover:bg-slate-700 px-4 py-2 rounded-lg transition-colors`}>
+                  <Plus size={16} /> Add Product
+                </button>
+             </div>
+             
+             {/* Simple Table Mockup */}
+             <div className="overflow-x-auto">
+               <table className="w-full text-left text-sm">
+                 <thead className="bg-slate-900 text-slate-400 uppercase font-bold text-xs tracking-wider">
+                   <tr>
+                     <th className="p-4 rounded-tl-lg">Name</th>
+                     <th className="p-4">Price (ETH)</th>
+                     <th className="p-4">Category</th>
+                     <th className="p-4 rounded-tr-lg">Actions</th>
+                   </tr>
+                 </thead>
+                 <tbody className="divide-y divide-slate-800">
+                   {DUMMY_PRODUCTS.map(p => (
+                     <tr key={p.id} className="hover:bg-slate-800/30 transition-colors">
+                       <td className="p-4 font-medium flex items-center gap-3">
+                         <div className="w-8 h-8 rounded bg-slate-800 overflow-hidden"><img src={p.image} className="w-full h-full object-cover"/></div>
+                         {p.name}
+                       </td>
+                       <td className="p-4 font-mono">{p.cryptoPrice}</td>
+                       <td className="p-4"><span className="bg-slate-800 px-2 py-1 rounded text-xs">{p.category}</span></td>
+                       <td className="p-4">
+                         <div className="flex gap-2">
+                           <button className="text-slate-400 hover:text-white p-1"><Edit2 size={16} /></button>
+                           <button className="text-slate-400 hover:text-red-400 p-1"><Trash2 size={16} /></button>
+                         </div>
+                       </td>
+                     </tr>
+                   ))}
+                 </tbody>
+               </table>
+             </div>
+          </div>
+        )}
+        
+        {/* Placeholders for other admin tabs */}
+        {(activeTab === 'dashboard' || activeTab === 'media') && (
+           <div className="flex flex-col items-center justify-center h-full text-slate-500 opacity-50">
+             <Settings size={48} className="mb-4 animate-spin-slow" />
+             <p>Module under construction for preview.</p>
+           </div>
+        )}
+
+      </GlassCard>
+    </div>
+  );
+};
+
+const Footer = () => {
+  const { activeColor, navigate } = useContext(AppContext);
+  return (
+    <footer className="bg-slate-950 border-t border-slate-900 py-12 mt-auto">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row justify-between items-center gap-6">
+        <div className="flex items-center gap-2">
+           <Zap className={`${activeColor.text}`} size={24} />
+           <span className="font-black text-xl tracking-tighter uppercase">
+             Avia<span className={activeColor.text}>Predict</span>
+           </span>
+        </div>
+        <div className="text-sm text-slate-500 text-center md:text-left">
+          <p>© 2026 AviaPredict Digital Platform. All rights reserved.</p>
+          <p className="mt-1 text-xs max-w-xl">Disclaimer: Trading and predictions involve risk. Tools provided are for educational and analytical purposes. Past performance does not guarantee future results.</p>
+        </div>
+        <div className="flex gap-4">
+          <button className="w-10 h-10 rounded-full bg-slate-900 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition"><TrendingUp size={18}/></button>
+          <button className="w-10 h-10 rounded-full bg-slate-900 flex items-center justify-center text-slate-400 hover:text-white hover:bg-slate-800 transition"><Shield size={18}/></button>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+const AppContent = () => {
+  const { currentView, theme } = useContext(AppContext);
+
+  // Simple state-based router
+  const renderView = () => {
+    switch (currentView) {
+      case 'home': return <HomeView />;
+      case 'market': return <MarketplaceView />;
+      case 'videos': 
+      case 'blog': return <MediaView />;
+      case 'dashboard': return <DashboardView />;
+      case 'checkout': return <CheckoutView />;
+      case 'admin': return <AdminView />;
+      default: return <HomeView />;
+    }
+  };
+
+  return (
+    <div className={`min-h-screen flex flex-col font-sans transition-colors duration-300 ${theme === 'dark' ? 'bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'}`}>
+      <Navbar />
+      <main className="flex-grow flex flex-col">
+        {renderView()}
+      </main>
+      <Footer />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <AppProvider>
+      <AppContent />
+    </AppProvider>
+  );
+}
